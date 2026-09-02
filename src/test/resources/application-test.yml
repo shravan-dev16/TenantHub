@@ -1,0 +1,12 @@
+tenanthub:
+  security:
+    jwt:
+      issuer: tenanthub-test
+      secret: this-is-a-test-secret-with-at-least-thirty-two-bytes
+      access-token-ttl: PT30M
+
+spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate

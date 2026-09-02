@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: TenantHub
+  datasource:
+    url: ${TENANTHUB_DB_URL}
+    username: ${TENANTHUB_DB_USERNAME}
+    password: ${TENANTHUB_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+
+server:
+  error:
+    include-message: never
+
+tenanthub:
+  security:
+    jwt:
+      issuer: tenanthub
+      secret: ${TENANTHUB_JWT_SECRET}
+      access-token-ttl: PT30M
