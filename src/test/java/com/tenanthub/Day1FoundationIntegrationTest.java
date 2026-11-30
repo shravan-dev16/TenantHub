@@ -75,6 +75,46 @@ class Day1FoundationIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private javax.sql.DataSource dataSource;
+
+    @Test
+    void tenantDatabaseScopeIsClearedWhenTheSameConnectionIsReused() throws Exception {
+        RegistrationResult first = registerAndDiscoverOrganization("Pool First", UUID.randomUUID() + "@example.com", "StrongPassword123", UUID.randomUUID().toString());
+        RegistrationResult second = registerAndDiscoverOrganization("Pool Second", UUID.randomUUID() + "@example.com", "StrongPassword123", UUID.randomUUID().toString());
+        projectService.create(new TenantContext(first.userId(), UUID.fromString(first.organizationId()), UUID.randomUUID(), OrganizationRole.OWNER), "First project");
+        projectService.create(new TenantContext(second.userId(), UUID.fromString(second.organizationId()), UUID.randomUUID(), OrganizationRole.OWNER), "Second project");
+
+        try (var connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var scope = connection.prepareStatement("select set_config('app.current_user_id', ?, true), set_config('app.current_organization_id', ?, true)")) {
+                scope.setString(1, first.userId().toString());
+                scope.setString(2, first.organizationId());
+                scope.execute();
+                try (var query = connection.createStatement(); var rows = query.executeQuery("select name from projects")) {
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getString(1)).isEqualTo("First project");
+                    assertThat(rows.next()).isFalse();
+                }
+                connection.commit();
+                try (var query = connection.createStatement(); var rows = query.executeQuery("select count(*) from projects")) {
+                    rows.next();
+                    assertThat(rows.getInt(1)).isZero();
+                }
+                connection.commit();
+                scope.setString(1, second.userId().toString());
+                scope.setString(2, second.organizationId());
+                scope.execute();
+                try (var query = connection.createStatement(); var rows = query.executeQuery("select name from projects")) {
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getString(1)).isEqualTo("Second project");
+                    assertThat(rows.next()).isFalse();
+                }
+                connection.rollback();
+            }
+        }
+    }
+
     @Test
     void malformedBearerTokenReturnsUnauthorized() throws Exception {
         mockMvc.perform(get("/api/v1/me/organizations").header(AUTHORIZATION, "Bearer malformed"))
