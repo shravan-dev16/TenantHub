@@ -235,6 +235,14 @@ class Day1FoundationIntegrationTest {
         mockMvc.perform(get("/api/v1/tenant/context").header(AUTHORIZATION, "Bearer " + member.accessToken())
                 .header("X-Organization-Id", owner.organizationId())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("MEMBER"));
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
+            postgresRlsSessionContext.applyTenantScope(new TenantContext(member.userId(), UUID.fromString(owner.organizationId()), UUID.randomUUID(), OrganizationRole.MEMBER));
+            jdbcTemplate.update("insert into projects (id, organization_id, name) values (?, ?, ?)",
+                    UUID.randomUUID(), UUID.fromString(owner.organizationId()), "Unauthorized project");
+        })).hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class).rootCause().hasMessageContaining("row-level security");
+        assertThatThrownBy(() -> projectService.create(new TenantContext(member.userId(), UUID.fromString(owner.organizationId()),
+                UUID.randomUUID(), OrganizationRole.ADMIN), "Stale role project"))
+                .hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class).rootCause().hasMessageContaining("row-level security");
         String outsiderPayload = "{\"userId\":\"" + outsider.userId() + "\",\"role\":\"ADMIN\"}";
         mockMvc.perform(post("/api/v1/members").header(AUTHORIZATION, "Bearer " + member.accessToken())
                 .header("X-Organization-Id", owner.organizationId()).contentType("application/json").content(outsiderPayload))
