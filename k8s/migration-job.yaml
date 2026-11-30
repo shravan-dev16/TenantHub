@@ -4,6 +4,7 @@ metadata:
   name: tenanthub-migrate
 spec:
   backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
   template:
     spec:
       restartPolicy: Never

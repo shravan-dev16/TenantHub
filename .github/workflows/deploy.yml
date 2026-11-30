@@ -1,0 +1,85 @@
+name: Deploy to EKS
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: tenanthub-production-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TENANTHUB_TEST_REDIS_PORT: '6379'
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EKS_CLUSTER: ${{ vars.EKS_CLUSTER }}
+      KUBE_NAMESPACE: ${{ vars.KUBE_NAMESPACE }}
+      API_REPOSITORY: ${{ vars.API_REPOSITORY }}
+      FRONTEND_REPOSITORY: ${{ vars.FRONTEND_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Test backend
+        run: ./mvnw --batch-mode test
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Validate deployment settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$AWS_REGION" =~ ^[a-z0-9-]+$ ]]
+          [[ "$EKS_CLUSTER" =~ ^[A-Za-z0-9_-]+$ ]]
+          [[ "$KUBE_NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]
+          [[ "$API_REPOSITORY" =~ ^[a-z0-9._/-]+$ ]]
+          [[ "$FRONTEND_REPOSITORY" =~ ^[a-z0-9._/-]+$ ]]
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: azure/setup-kubectl@v4
+      - name: Build and push images
+        shell: bash
+        run: |
+          set -euo pipefail
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry"
+          docker build -t "$registry/$API_REPOSITORY:$GITHUB_SHA" .
+          docker build -t "$registry/$FRONTEND_REPOSITORY:$GITHUB_SHA" frontend
+          docker push "$registry/$API_REPOSITORY:$GITHUB_SHA"
+          docker push "$registry/$FRONTEND_REPOSITORY:$GITHUB_SHA"
+          printf 'API_IMAGE=%s\nFRONTEND_IMAGE=%s\n' "$registry/$API_REPOSITORY:$GITHUB_SHA" "$registry/$FRONTEND_REPOSITORY:$GITHUB_SHA" >> "$GITHUB_ENV"
+      - name: Migrate and deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          aws eks update-kubeconfig --name "$EKS_CLUSTER" --region "$AWS_REGION"
+          job="tenanthub-migrate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          sed -e "s|tenanthub-api:replace-me|$API_IMAGE|g" -e "s|name: tenanthub-migrate$|name: $job|" k8s/migration-job.yaml | kubectl -n "$KUBE_NAMESPACE" apply -f -
+          kubectl -n "$KUBE_NAMESPACE" wait --for=condition=complete "job/$job" --timeout=300s
+          sed "s|tenanthub-api:replace-me|$API_IMAGE|g" k8s/api.yaml | kubectl -n "$KUBE_NAMESPACE" apply -f -
+          sed "s|tenanthub-frontend:replace-me|$FRONTEND_IMAGE|g" k8s/frontend.yaml | kubectl -n "$KUBE_NAMESPACE" apply -f -
+          kubectl -n "$KUBE_NAMESPACE" rollout status deployment/tenanthub-api --timeout=300s
+          kubectl -n "$KUBE_NAMESPACE" rollout status deployment/tenanthub-frontend --timeout=300s
