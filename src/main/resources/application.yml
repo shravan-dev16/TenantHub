@@ -6,6 +6,8 @@ spring:
       host: ${TENANTHUB_REDIS_HOST:localhost}
       port: ${TENANTHUB_REDIS_PORT:6379}
       password: ${TENANTHUB_REDIS_PASSWORD:}
+      ssl:
+        enabled: ${TENANTHUB_REDIS_TLS_ENABLED:false}
   datasource:
     url: ${TENANTHUB_DB_URL}
     username: ${TENANTHUB_DB_USERNAME}
