@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tenanthub-config
+data:
+  TENANTHUB_DB_URL: jdbc:postgresql://postgres.example.internal:5432/tenanthub
+  TENANTHUB_DB_USERNAME: tenanthub_app
+  TENANTHUB_REDIS_HOST: redis.example.internal
+  TENANTHUB_MIGRATIONS_ENABLED: "false"

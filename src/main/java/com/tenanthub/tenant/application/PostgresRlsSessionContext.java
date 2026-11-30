@@ -22,6 +22,11 @@ public class PostgresRlsSessionContext {
         setConfig("app.current_organization_id", tenantContext.organizationId().toString());
     }
 
+    public void applyRegistrationScope(java.util.UUID userId, java.util.UUID organizationId) {
+        setConfig("app.current_user_id", userId.toString());
+        setConfig("app.current_organization_id", organizationId.toString());
+    }
+
     private void setConfig(String key, String value) {
         entityManager.createNativeQuery("select set_config(:key, :value, true)")
                 .setParameter("key", key)

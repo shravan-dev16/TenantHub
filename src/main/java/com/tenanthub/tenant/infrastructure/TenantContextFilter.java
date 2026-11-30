@@ -54,20 +54,23 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 return;
             }
 
-            UUID organizationId = parseOrganizationId(organizationHeader);
-            Membership membership = organizationAccessService.resolveMembership(
-                    authenticatedUser.userId(),
-                    organizationId
-            );
-            tenantContextHolder.setCurrent(new TenantContext(
-                    authenticatedUser.userId(),
-                    organizationId,
-                    membership.getId(),
-                    membership.getRole()
-            ));
+            try {
+                UUID organizationId = parseOrganizationId(organizationHeader);
+                Membership membership = organizationAccessService.resolveMembership(
+                        authenticatedUser.userId(),
+                        organizationId
+                );
+                tenantContextHolder.setCurrent(new TenantContext(
+                        authenticatedUser.userId(),
+                        organizationId,
+                        membership.getId(),
+                        membership.getRole()
+                ));
+            } catch (RuntimeException exception) {
+                if (handlerExceptionResolver.resolveException(request, response, null, exception) == null) throw exception;
+                return;
+            }
             filterChain.doFilter(request, response);
-        } catch (RuntimeException exception) {
-            handlerExceptionResolver.resolveException(request, response, null, exception);
         } finally {
             tenantContextHolder.clear();
         }

@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: tenanthub-frontend }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: tenanthub-frontend } }
+  template:
+    metadata: { labels: { app: tenanthub-frontend } }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: frontend
+          image: tenanthub-frontend:replace-me
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 10 }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: tenanthub-frontend }
+spec:
+  selector: { app: tenanthub-frontend }
+  ports: [{ port: 8080, targetPort: 8080 }]

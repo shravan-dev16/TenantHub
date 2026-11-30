@@ -1,6 +1,11 @@
 spring:
   application:
     name: TenantHub
+  data:
+    redis:
+      host: ${TENANTHUB_REDIS_HOST:localhost}
+      port: ${TENANTHUB_REDIS_PORT:6379}
+      password: ${TENANTHUB_REDIS_PASSWORD:}
   datasource:
     url: ${TENANTHUB_DB_URL}
     username: ${TENANTHUB_DB_USERNAME}
@@ -13,13 +18,32 @@ spring:
       hibernate:
         format_sql: true
   flyway:
-    enabled: true
+    enabled: ${TENANTHUB_MIGRATIONS_ENABLED:true}
+    url: ${TENANTHUB_DB_URL}
+    user: ${TENANTHUB_MIGRATION_USERNAME:}
+    password: ${TENANTHUB_MIGRATION_PASSWORD:}
 
 server:
   error:
     include-message: never
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,redis
+
 tenanthub:
+  rate-limit:
+    enabled: ${TENANTHUB_RATE_LIMIT_ENABLED:true}
+    requests-per-minute: ${TENANTHUB_RATE_LIMIT_REQUESTS_PER_MINUTE:120}
   security:
     jwt:
       issuer: tenanthub

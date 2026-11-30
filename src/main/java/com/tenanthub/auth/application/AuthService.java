@@ -13,8 +13,10 @@ import com.tenanthub.organization.domain.MembershipRepository;
 import com.tenanthub.organization.domain.Organization;
 import com.tenanthub.organization.domain.OrganizationRepository;
 import com.tenanthub.organization.domain.OrganizationRole;
+import com.tenanthub.tenant.application.PostgresRlsSessionContext;
 import java.text.Normalizer;
 import java.util.Locale;
+import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,19 +29,24 @@ public class AuthService {
     private final MembershipRepository membershipRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
+    private final PostgresRlsSessionContext rlsSessionContext;
+    private final String dummyPasswordHash;
 
     public AuthService(
             UserRepository userRepository,
             OrganizationRepository organizationRepository,
             MembershipRepository membershipRepository,
             PasswordEncoder passwordEncoder,
-            JwtTokenService jwtTokenService
+            JwtTokenService jwtTokenService,
+            PostgresRlsSessionContext rlsSessionContext
     ) {
         this.userRepository = userRepository;
         this.organizationRepository = organizationRepository;
         this.membershipRepository = membershipRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
+        this.rlsSessionContext = rlsSessionContext;
+        this.dummyPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
     @Transactional
@@ -61,6 +68,7 @@ public class AuthService {
         );
         Membership ownerMembership = new Membership(user, organization, OrganizationRole.OWNER);
 
+        rlsSessionContext.applyRegistrationScope(user.getId(), organization.getId());
         userRepository.save(user);
         organizationRepository.save(organization);
         membershipRepository.save(ownerMembership);
@@ -71,10 +79,10 @@ public class AuthService {
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
-        UserEntity user = userRepository.findByEmailIgnoreCase(normalizedEmail)
-                .orElseThrow(() -> new AuthenticationFailedException("Invalid email or password"));
-
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        UserEntity user = userRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
+        String hash = user == null ? dummyPasswordHash : user.getPasswordHash();
+        boolean passwordMatches = passwordEncoder.matches(request.password(), hash);
+        if (user == null || !passwordMatches) {
             throw new AuthenticationFailedException("Invalid email or password");
         }
 
@@ -83,13 +91,7 @@ public class AuthService {
 
     private String generateUniqueSlug(String organizationName) {
         String baseSlug = slugify(organizationName);
-        String candidate = baseSlug;
-        int suffix = 1;
-        while (organizationRepository.existsBySlug(candidate)) {
-            suffix++;
-            candidate = baseSlug + "-" + suffix;
-        }
-        return candidate;
+        return baseSlug.substring(0, Math.min(baseSlug.length(), 43)) + "-" + UUID.randomUUID();
     }
 
     private String slugify(String organizationName) {

@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.stereotype.Service;
 
@@ -51,6 +52,10 @@ public class JwtTokenService {
 
     public AuthenticatedUser parse(String token) {
         Jwt jwt = jwtDecoder.decode(token);
-        return new AuthenticatedUser(UUID.fromString(jwt.getSubject()), jwt.getClaimAsString("email"));
+        try {
+            return new AuthenticatedUser(UUID.fromString(jwt.getSubject()), jwt.getClaimAsString("email"));
+        } catch (IllegalArgumentException | NullPointerException exception) {
+            throw new BadJwtException("Invalid token subject", exception);
+        }
     }
 }

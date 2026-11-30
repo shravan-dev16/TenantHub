@@ -8,6 +8,7 @@ import com.tenanthub.organization.domain.MembershipRepository;
 import com.tenanthub.organization.domain.Organization;
 import com.tenanthub.organization.domain.OrganizationRepository;
 import com.tenanthub.organization.domain.OrganizationRole;
+import com.tenanthub.organization.infrastructure.OrganizationMetadataCache;
 import com.tenanthub.tenant.application.PostgresRlsSessionContext;
 import com.tenanthub.tenant.application.TenantAuthorizationService;
 import com.tenanthub.tenant.application.TenantContext;
@@ -24,17 +25,20 @@ public class OrganizationAccessService {
     private final OrganizationRepository organizationRepository;
     private final PostgresRlsSessionContext postgresRlsSessionContext;
     private final TenantAuthorizationService tenantAuthorizationService;
+    private final OrganizationMetadataCache metadataCache;
 
     public OrganizationAccessService(
             MembershipRepository membershipRepository,
             OrganizationRepository organizationRepository,
             PostgresRlsSessionContext postgresRlsSessionContext,
-            TenantAuthorizationService tenantAuthorizationService
+            TenantAuthorizationService tenantAuthorizationService,
+            OrganizationMetadataCache metadataCache
     ) {
         this.membershipRepository = membershipRepository;
         this.organizationRepository = organizationRepository;
         this.postgresRlsSessionContext = postgresRlsSessionContext;
         this.tenantAuthorizationService = tenantAuthorizationService;
+        this.metadataCache = metadataCache;
     }
 
     @Transactional(readOnly = true)
@@ -63,13 +67,21 @@ public class OrganizationAccessService {
     public TenantContextResponse getCurrentTenantContext(TenantContext tenantContext) {
         tenantAuthorizationService.requireAtLeast(tenantContext, OrganizationRole.MEMBER);
         postgresRlsSessionContext.applyTenantScope(tenantContext);
-        Organization organization = organizationRepository.findById(tenantContext.organizationId())
-                .orElseThrow(() -> new ResourceNotFoundException("Current organization was not found"));
+        if (!organizationRepository.existsById(tenantContext.organizationId())) {
+            throw new ResourceNotFoundException("Current organization was not found");
+        }
+        var metadata = metadataCache.get(tenantContext.organizationId()).orElseGet(() -> {
+            Organization organization = organizationRepository.findById(tenantContext.organizationId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Current organization was not found"));
+            var loaded = new OrganizationMetadataCache.Metadata(organization.getName(), organization.getSlug());
+            metadataCache.put(organization.getId(), loaded);
+            return loaded;
+        });
         return new TenantContextResponse(
                 tenantContext.userId(),
-                organization.getId(),
-                organization.getName(),
-                organization.getSlug(),
+                tenantContext.organizationId(),
+                metadata.name(),
+                metadata.slug(),
                 tenantContext.role()
         );
     }

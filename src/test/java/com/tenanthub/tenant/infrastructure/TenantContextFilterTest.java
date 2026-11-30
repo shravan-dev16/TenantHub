@@ -1,10 +1,12 @@
 package com.tenanthub.tenant.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doAnswer;
 
 import com.tenanthub.auth.application.AuthenticatedUser;
 import com.tenanthub.organization.application.OrganizationAccessService;
@@ -101,5 +103,27 @@ class TenantContextFilterTest {
 
         verify(organizationAccessService, never()).resolveMembership(any(), any());
         verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    void clearsTenantAndPropagatesDownstreamFailure() throws Exception {
+        UserEntity user = new UserEntity("alice@example.com", "Alice", "hashed");
+        Organization organization = new Organization("Acme", "acme", user.getId());
+        Membership membership = new Membership(user, organization, OrganizationRole.OWNER);
+        when(organizationAccessService.resolveMembership(user.getId(), organization.getId())).thenReturn(membership);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AuthenticatedUser(user.getId(), user.getEmail()), null));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(TenantHeaderNames.ORGANIZATION_ID, organization.getId().toString());
+        var response = new MockHttpServletResponse();
+        doAnswer(invocation -> {
+            assertThat(tenantContextHolder.requireCurrent().organizationId()).isEqualTo(organization.getId());
+            throw new IllegalStateException("downstream failure");
+        }).when(filterChain).doFilter(request, response);
+        var filter = new TenantContextFilter(organizationAccessService, tenantContextHolder, handlerExceptionResolver);
+        assertThatThrownBy(() -> filter.doFilterInternal(request, response, filterChain))
+                .isInstanceOf(IllegalStateException.class).hasMessage("downstream failure");
+        assertThat(tenantContextHolder.getCurrent()).isEmpty();
+        verify(handlerExceptionResolver, never()).resolveException(any(), any(), any(), any());
     }
 }

@@ -14,6 +14,7 @@ public record RegisterOwnerRequest(
         String email,
         @NotBlank
         @Size(min = 12, max = 72)
+        @BcryptPassword
         String password,
         @NotBlank
         @Size(max = 120)

@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: tenanthub-migrate
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migration
+          image: tenanthub-api:replace-me
+          env:
+            - name: TENANTHUB_MIGRATION_ONLY
+              value: "true"
+            - name: TENANTHUB_DB_URL
+              valueFrom: { configMapKeyRef: { name: tenanthub-config, key: TENANTHUB_DB_URL } }
+            - name: TENANTHUB_MIGRATION_USERNAME
+              valueFrom: { secretKeyRef: { name: tenanthub-migration, key: username } }
+            - name: TENANTHUB_MIGRATION_PASSWORD
+              valueFrom: { secretKeyRef: { name: tenanthub-migration, key: password } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }

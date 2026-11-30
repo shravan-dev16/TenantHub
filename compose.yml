@@ -1,0 +1,53 @@
+services:
+  frontend:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:5173:8080"
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDIS_PASSWORD: ${TENANTHUB_REDIS_PASSWORD:?Set TENANTHUB_REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: tenanthub
+      POSTGRES_USER: tenanthub_bootstrap
+      POSTGRES_PASSWORD: ${TENANTHUB_BOOTSTRAP_PASSWORD:?Set TENANTHUB_BOOTSTRAP_PASSWORD}
+      TENANTHUB_DB_PASSWORD: ${TENANTHUB_DB_PASSWORD:?Set TENANTHUB_DB_PASSWORD}
+      TENANTHUB_MIGRATION_PASSWORD: ${TENANTHUB_MIGRATION_PASSWORD:?Set TENANTHUB_MIGRATION_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./docker/postgres/01-runtime-role.sql:/docker-entrypoint-initdb.d/01-runtime-role.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tenanthub_bootstrap -d tenanthub"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      TENANTHUB_DB_URL: jdbc:postgresql://postgres:5432/tenanthub
+      TENANTHUB_DB_USERNAME: tenanthub_app
+      TENANTHUB_DB_PASSWORD: ${TENANTHUB_DB_PASSWORD:?Set TENANTHUB_DB_PASSWORD}
+      TENANTHUB_MIGRATION_USERNAME: tenanthub_migrator
+      TENANTHUB_MIGRATION_PASSWORD: ${TENANTHUB_MIGRATION_PASSWORD:?Set TENANTHUB_MIGRATION_PASSWORD}
+      TENANTHUB_JWT_SECRET: ${TENANTHUB_JWT_SECRET:?Set TENANTHUB_JWT_SECRET}
+      TENANTHUB_REDIS_HOST: redis
+      TENANTHUB_REDIS_PASSWORD: ${TENANTHUB_REDIS_PASSWORD:?Set TENANTHUB_REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:8080:8080"
+volumes:
+  postgres_data:

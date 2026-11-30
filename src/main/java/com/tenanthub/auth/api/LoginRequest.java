@@ -11,6 +11,7 @@ public record LoginRequest(
         String email,
         @NotBlank
         @Size(min = 12, max = 72)
+        @BcryptPassword
         String password
 ) {
 }

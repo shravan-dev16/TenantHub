@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: tenanthub }
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [tenanthub.example.com]
+      secretName: tenanthub-tls
+  rules:
+    - host: tenanthub.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: tenanthub-frontend
+                port: { number: 8080 }

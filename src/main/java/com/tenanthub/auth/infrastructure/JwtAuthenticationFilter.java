@@ -62,7 +62,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             );
             SecurityContextHolder.getContext().setAuthentication(authentication);
             filterChain.doFilter(request, response);
-        } catch (JwtException | AuthenticationFailedException exception) {
+        } catch (JwtException exception) {
+            SecurityContextHolder.clearContext();
+            handlerExceptionResolver.resolveException(request, response, null,
+                    new AuthenticationFailedException("Invalid or expired token"));
+        } catch (AuthenticationFailedException exception) {
             SecurityContextHolder.clearContext();
             handlerExceptionResolver.resolveException(request, response, null, exception);
         }
